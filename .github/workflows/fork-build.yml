@@ -1,0 +1,45 @@
+name: Fork build (Windows portable)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - antigravity-auto-start
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: muse-connector/pnpm-lock.yaml
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: muse-connector/src-tauri
+      - run: pnpm -C muse-connector install --frozen-lockfile
+      - run: pnpm -C muse-connector build
+      - name: Rust tests (cli_runner)
+        run: cargo test --manifest-path muse-connector/src-tauri/Cargo.toml --locked cli_runner
+      - name: Build app (no bundle)
+        run: pnpm -C muse-connector tauri build --no-bundle
+      - name: Package portable
+        shell: pwsh
+        run: |
+          $dir = "out/MuseLink-antigravity-windows-x64-portable"
+          ./muse-connector/scripts/package-portable.ps1 -ConnectorExe "muse-connector/src-tauri/target/release/muse-connector.exe" -Destination $dir
+          Compress-Archive -Path "$dir\*" -DestinationPath "out/MuseLink-antigravity-windows-x64-portable.zip" -Force
+          Get-FileHash "out/MuseLink-antigravity-windows-x64-portable.zip" -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuseLink-antigravity-windows-x64-portable
+          path: out/MuseLink-antigravity-windows-x64-portable.zip

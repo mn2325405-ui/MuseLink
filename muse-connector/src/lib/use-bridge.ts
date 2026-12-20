@@ -267,7 +267,7 @@ export interface ConnectedMcpClient {
   last_seen_at: string;
   request_count: number;
 }
-export type LocalCliTool = "claude" | "codex";
+export type LocalCliTool = "claude" | "codex" | "antigravity";
 export type CliPermissionMode = "workspace_auto" | "tool_default";
 export type DetectedCliSource = "auto" | "custom" | "none";
 export interface DetectedCliTool {

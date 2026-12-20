@@ -45,6 +45,7 @@ pub enum CliPermissionMode {
 pub enum LocalCliTool {
     Claude,
     Codex,
+    Antigravity,
 }
 
 impl LocalCliTool {
@@ -52,6 +53,7 @@ impl LocalCliTool {
         match self {
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
+            Self::Antigravity => "Antigravity (agy)",
         }
     }
 
@@ -61,6 +63,7 @@ impl LocalCliTool {
             match self {
                 Self::Claude => &["claude.exe", "claude.cmd", "claude.bat"],
                 Self::Codex => &["codex.exe", "codex.cmd", "codex.bat"],
+                Self::Antigravity => &["agy.exe", "agy.cmd", "agy.bat"],
             }
         }
         #[cfg(not(windows))]
@@ -68,6 +71,7 @@ impl LocalCliTool {
             match self {
                 Self::Claude => &["claude"],
                 Self::Codex => &["codex"],
+                Self::Antigravity => &["agy"],
             }
         }
     }
@@ -222,6 +226,8 @@ pub(crate) fn build_cli_invocation(
     tool: LocalCliTool,
     executable: &Path,
     permission_mode: CliPermissionMode,
+    prompt: &str,
+    cwd: &Path,
 ) -> CliInvocation {
     let tool_args: Vec<String> = match (tool, permission_mode) {
         (LocalCliTool::Claude, CliPermissionMode::WorkspaceAuto) => vec![
@@ -246,6 +252,19 @@ pub(crate) fn build_cli_invocation(
         (LocalCliTool::Codex, CliPermissionMode::ToolDefault) => {
             vec!["exec".into(), "--skip-git-repo-check".into(), "-".into()]
         }
+        // agy takes the prompt as an argument (no stdin pickup); flatten
+        // newlines so a .cmd/.bat shim cannot break on multiline quoting.
+        (LocalCliTool::Antigravity, CliPermissionMode::WorkspaceAuto) => vec![
+            "-p".into(),
+            prompt.replace(['\n', '\r'], " "),
+            "--mode".into(),
+            "accept-edits".into(),
+            "--add-dir".into(),
+            cwd.to_string_lossy().into_owned(),
+        ],
+        (LocalCliTool::Antigravity, CliPermissionMode::ToolDefault) => {
+            vec!["-p".into(), prompt.replace(['\n', '\r'], " ")]
+        }
     };
 
     wrap_invocation(executable, tool_args)
@@ -255,6 +274,7 @@ fn build_probe_invocation(tool: LocalCliTool, executable: &Path) -> CliInvocatio
     let args = match tool {
         LocalCliTool::Claude => vec!["--version".into()],
         LocalCliTool::Codex => vec!["exec".into(), "--help".into()],
+        LocalCliTool::Antigravity => vec!["--version".into()],
     };
     wrap_invocation(executable, args)
 }
@@ -569,7 +589,7 @@ async fn probe_custom_cli_with_timeout(
                     "指定したプログラムは制限時間内に CLI として応答しませんでした（デスクトップ起動用ランチャーを指している可能性があります。Codex Desktop ポータブル版では resources\\codex.exe を選択してください）。",
                     "지정한 프로그램이 제한 시간 내에 CLI로 응답하지 않았습니다(데스크톱 런처를 가리키고 있을 수 있습니다. Codex Desktop 포터블 버전에서는 resources\\codex.exe를 선택하세요).",
                 ),
-                LocalCliTool::Claude => msg(
+                LocalCliTool::Claude | LocalCliTool::Antigravity => msg(
                     "该程序未在限定时间内按命令行方式响应（可能指向了图形界面程序而非 Claude Code 命令行工具）。",
                     "The program did not respond as a CLI within the time limit (it may be a GUI application rather than the Claude Code CLI).",
                     "指定したプログラムは制限時間内に CLI として応答しませんでした（Claude Code CLI ではなく GUI アプリを指している可能性があります）。",
@@ -627,7 +647,7 @@ async fn probe_custom_cli_with_timeout(
                 "검증 실패: 이 실행 파일은 `codex exec --help`를 지원하지 않습니다(종료 코드 {}){}",
                 &[&code, &snippet],
             ),
-            LocalCliTool::Claude => msgf(
+            LocalCliTool::Claude | LocalCliTool::Antigravity => msgf(
                 "验证失败：该程序不支持 `claude --version`（退出码 {}）{}",
                 "Verification failed: this executable does not support `claude --version` (exit code {}){}",
                 "検証に失敗しました：この実行ファイルは `claude --version` に対応していません（終了コード {}）{}",
@@ -643,7 +663,7 @@ async fn probe_custom_cli_with_timeout(
             !lower.is_empty()
                 && (lower.contains("exec") || lower.contains("usage") || lower.contains("sandbox"))
         }
-        LocalCliTool::Claude => !lower.is_empty(),
+        LocalCliTool::Claude | LocalCliTool::Antigravity => !lower.is_empty(),
     };
 
     if !looks_valid {
@@ -654,7 +674,7 @@ async fn probe_custom_cli_with_timeout(
                 "検証に失敗しました：Codex CLI のヘルプ出力が得られませんでした（デスクトップ起動用ランチャーを指している可能性があります。Codex Desktop ポータブル版では resources\\codex.exe を選択してください）。",
                 "검증 실패: Codex CLI 도움말 출력이 반환되지 않았습니다(데스크톱 런처를 가리키고 있을 수 있습니다. Codex Desktop 포터블 버전에서는 resources\\codex.exe를 선택하세요).",
             ),
-            LocalCliTool::Claude => msg(
+            LocalCliTool::Claude | LocalCliTool::Antigravity => msg(
                 "验证失败：未返回 Claude Code CLI 版本输出，请确认指向的是命令行可执行文件。",
                 "Verification failed: no Claude Code CLI version output was returned; confirm the path points to the CLI executable.",
                 "検証に失敗しました：Claude Code CLI のバージョン出力が得られませんでした。CLI 実行ファイルを指しているか確認してください。",
@@ -680,6 +700,8 @@ fn extra_search_dirs() -> Vec<PathBuf> {
         }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             dirs.push(PathBuf::from(&local).join("Programs").join("claude"));
+            // Official Antigravity CLI (agy) installer target on Windows.
+            dirs.push(PathBuf::from(&local).join("agy").join("bin"));
         }
         if let Some(profile) = std::env::var_os("USERPROFILE") {
             let home = PathBuf::from(profile);
@@ -724,7 +746,7 @@ fn find_executable(tool: LocalCliTool) -> Option<PathBuf> {
 }
 
 fn probe_all_tools(custom_paths: &BTreeMap<LocalCliTool, String>) -> Vec<DetectedCliTool> {
-    [LocalCliTool::Claude, LocalCliTool::Codex]
+    [LocalCliTool::Claude, LocalCliTool::Codex, LocalCliTool::Antigravity]
         .into_iter()
         .map(|tool| {
             if let Some(raw_custom) = custom_paths
@@ -1253,7 +1275,7 @@ impl CliRunner {
         let on_change = self.on_change.clone();
         let on_finished = self.on_finished.clone();
         let post_exit_check = self.post_exit_check.clone();
-        let invocation = build_cli_invocation(tool, &executable, permission_mode);
+        let invocation = build_cli_invocation(tool, &executable, permission_mode, &prompt, &cwd);
 
         tauri::async_runtime::spawn(async move {
             run_managed_cli(
@@ -1630,6 +1652,8 @@ mod tests {
             LocalCliTool::Claude,
             Path::new("claude"),
             CliPermissionMode::WorkspaceAuto,
+            "prompt",
+            Path::new("/tmp"),
         );
         assert_eq!(
             claude_auto.args,
@@ -1646,6 +1670,8 @@ mod tests {
             LocalCliTool::Claude,
             Path::new("claude"),
             CliPermissionMode::ToolDefault,
+            "prompt",
+            Path::new("/tmp"),
         );
         assert_eq!(claude_def.args, vec!["-p"]);
 
@@ -1653,6 +1679,8 @@ mod tests {
             LocalCliTool::Codex,
             Path::new("codex"),
             CliPermissionMode::WorkspaceAuto,
+            "prompt",
+            Path::new("/tmp"),
         );
         assert_eq!(
             codex_auto.args,
@@ -1674,8 +1702,42 @@ mod tests {
             LocalCliTool::Codex,
             Path::new("codex"),
             CliPermissionMode::ToolDefault,
+            "prompt",
+            Path::new("/tmp"),
         );
         assert_eq!(codex_def.args, vec!["exec", "--skip-git-repo-check", "-"]);
+
+        let agy_auto = build_cli_invocation(
+            LocalCliTool::Antigravity,
+            Path::new("agy"),
+            CliPermissionMode::WorkspaceAuto,
+            "line one\nline two",
+            Path::new("/work/task"),
+        );
+        assert_eq!(
+            agy_auto.args,
+            vec![
+                "-p",
+                "line one line two",
+                "--mode",
+                "accept-edits",
+                "--add-dir",
+                "/work/task",
+            ]
+        );
+        assert!(!agy_auto
+            .args
+            .iter()
+            .any(|arg| arg == "--dangerously-skip-permissions"));
+
+        let agy_def = build_cli_invocation(
+            LocalCliTool::Antigravity,
+            Path::new("agy"),
+            CliPermissionMode::ToolDefault,
+            "do it",
+            Path::new("/work/task"),
+        );
+        assert_eq!(agy_def.args, vec!["-p", "do it"]);
     }
 
     #[cfg(windows)]
@@ -1685,6 +1747,8 @@ mod tests {
             LocalCliTool::Codex,
             Path::new(r"C:\Users\dev\AppData\Roaming\npm\codex.cmd"),
             CliPermissionMode::WorkspaceAuto,
+            "prompt",
+            Path::new("/tmp"),
         );
         assert!(
             inv.program
@@ -1734,7 +1798,13 @@ mod tests {
         );
 
         // 2) Full WorkspaceAuto invocation passes all args intact without path truncation
-        let inv = build_cli_invocation(LocalCliTool::Codex, &bat, CliPermissionMode::WorkspaceAuto);
+        let inv = build_cli_invocation(
+            LocalCliTool::Codex,
+            &bat,
+            CliPermissionMode::WorkspaceAuto,
+            "prompt",
+            Path::new("/tmp"),
+        );
         let mut cmd = tokio::process::Command::new(&inv.program);
         apply_invocation_to_command(&mut cmd, &inv);
         cmd.creation_flags(CREATE_NO_WINDOW);
@@ -2031,6 +2101,18 @@ mod tests {
         assert!(runner.mark_auto_dispatch_once("tsk_1", 10));
         assert!(!runner.mark_auto_dispatch_once("tsk_1", 10));
         assert!(runner.mark_auto_dispatch_once("tsk_1", 11));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn extra_search_dirs_includes_agy_installer_dir() {
+        let local = std::env::temp_dir().join("muse-localappdata-test");
+        // SAFETY: test-scoped value read back only by extra_search_dirs below.
+        unsafe {
+            std::env::set_var("LOCALAPPDATA", &local);
+        }
+        let dirs = extra_search_dirs();
+        assert!(dirs.contains(&local.join("agy").join("bin")));
     }
 
     #[test]
