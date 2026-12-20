@@ -318,13 +318,17 @@ export function LocalMcpPage({
     detectedCliTools.find((item) => item.tool === "claude")?.custom_path ?? "";
   const savedCodexPath =
     detectedCliTools.find((item) => item.tool === "codex")?.custom_path ?? "";
+  const savedAntigravityPath =
+    detectedCliTools.find((item) => item.tool === "antigravity")?.custom_path ?? "";
   const [pathDrafts, setPathDrafts] = useState<Record<LocalCliTool, string>>({
     claude: savedClaudePath,
     codex: savedCodexPath,
+    antigravity: savedAntigravityPath,
   });
   const prevSavedPathsRef = useRef<Record<LocalCliTool, string>>({
     claude: savedClaudePath,
     codex: savedCodexPath,
+    antigravity: savedAntigravityPath,
   });
   const [savingTool, setSavingTool] = useState<LocalCliTool | null>(null);
   const [pickingTool, setPickingTool] = useState<LocalCliTool | null>(null);
@@ -332,14 +336,26 @@ export function LocalMcpPage({
 
   useEffect(() => {
     const prev = prevSavedPathsRef.current;
-    if (prev.claude !== savedClaudePath || prev.codex !== savedCodexPath) {
+    if (
+      prev.claude !== savedClaudePath ||
+      prev.codex !== savedCodexPath ||
+      prev.antigravity !== savedAntigravityPath
+    ) {
       setPathDrafts((current) => ({
         claude: prev.claude !== savedClaudePath ? savedClaudePath : current.claude,
         codex: prev.codex !== savedCodexPath ? savedCodexPath : current.codex,
+        antigravity:
+          prev.antigravity !== savedAntigravityPath
+            ? savedAntigravityPath
+            : current.antigravity,
       }));
-      prevSavedPathsRef.current = { claude: savedClaudePath, codex: savedCodexPath };
+      prevSavedPathsRef.current = {
+        claude: savedClaudePath,
+        codex: savedCodexPath,
+        antigravity: savedAntigravityPath,
+      };
     }
-  }, [savedClaudePath, savedCodexPath]);
+  }, [savedClaudePath, savedCodexPath, savedAntigravityPath]);
 
   useEffect(() => {
     if (hasBrokenCustomCliPath) {
@@ -1013,7 +1029,11 @@ export function LocalMcpPage({
                           const isBusyThis = busy || savingTool !== null || isPickingThis;
                           const inlineError = toolErrors[item.tool] ?? item.custom_path_error ?? null;
                           const placeholder =
-                            item.tool === "codex"
+                            item.tool === "antigravity"
+                              ? isWindows
+                                ? "C:\\Users\\you\\.local\\bin\\agy.exe"
+                                : "/usr/local/bin/agy"
+                              : item.tool === "codex"
                               ? isWindows
                                 ? "D:\\CodexPortable\\app\\resources\\codex.exe"
                                 : "/usr/local/bin/codex"
