@@ -2107,7 +2107,10 @@ mod tests {
     #[test]
     fn extra_search_dirs_includes_agy_installer_dir() {
         let local = std::env::temp_dir().join("muse-localappdata-test");
-        std::env::set_var("LOCALAPPDATA", &local);
+        // SAFETY: test-scoped value read back only by extra_search_dirs below.
+        unsafe {
+            std::env::set_var("LOCALAPPDATA", &local);
+        }
         let dirs = extra_search_dirs();
         assert!(dirs.contains(&local.join("agy").join("bin")));
     }
