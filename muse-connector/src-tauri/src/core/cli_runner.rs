@@ -700,6 +700,8 @@ fn extra_search_dirs() -> Vec<PathBuf> {
         }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             dirs.push(PathBuf::from(&local).join("Programs").join("claude"));
+            // Official Antigravity CLI (agy) installer target on Windows.
+            dirs.push(PathBuf::from(&local).join("agy").join("bin"));
         }
         if let Some(profile) = std::env::var_os("USERPROFILE") {
             let home = PathBuf::from(profile);
@@ -2099,6 +2101,15 @@ mod tests {
         assert!(runner.mark_auto_dispatch_once("tsk_1", 10));
         assert!(!runner.mark_auto_dispatch_once("tsk_1", 10));
         assert!(runner.mark_auto_dispatch_once("tsk_1", 11));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn extra_search_dirs_includes_agy_installer_dir() {
+        let local = std::env::temp_dir().join("muse-localappdata-test");
+        std::env::set_var("LOCALAPPDATA", &local);
+        let dirs = extra_search_dirs();
+        assert!(dirs.contains(&local.join("agy").join("bin")));
     }
 
     #[test]
